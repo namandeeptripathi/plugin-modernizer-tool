@@ -1132,4 +1132,107 @@ public class FetchMetadataTest implements RewriteTest {
         assertTrue(pluginMetadata.isUseContainerAgent());
         assertEquals("1C", pluginMetadata.getForkCount());
     }
+
+    @Test
+    @Issue("https://github.com/jenkins-infra/plugin-modernizer-tool/issues/2460")
+    void testJenkinsfileWithChainedPlatformAndJdkVariables(TestInfo testInfo) {
+        rewriteRun(
+                recipeSpec -> recipeSpec.recipe(new FetchMetadata(testInfo.getDisplayName())),
+                // language=groovy
+                groovy("""
+                    def basePlatform = 'windows'
+                    def targetPlatform = basePlatform
+                    def platforms = [targetPlatform]
+
+                    def baseVersions = [21, 17]
+                    def versions = baseVersions
+
+                    buildPlugin(
+                        platforms: platforms,
+                        jdkVersions: versions
+                    )
+                    """, spec -> spec.path(ArchetypeCommonFile.JENKINSFILE.getPath())));
+
+        PluginMetadata pluginMetadata = new PluginMetadata(testInfo.getDisplayName()).refresh();
+        assertTrue(pluginMetadata.hasFile(ArchetypeCommonFile.JENKINSFILE), "Jenkinsfile is missing");
+
+        assertEquals(Set.of(Platform.WINDOWS), pluginMetadata.getPlatforms());
+        assertEquals(Set.of(JDK.JAVA_21, JDK.JAVA_17), pluginMetadata.getJdks());
+    }
+
+    @Test
+    @Issue("https://github.com/jenkins-infra/plugin-modernizer-tool/issues/2460")
+    void testJenkinsfileWithChainedVariablesThroughParameterMap(TestInfo testInfo) {
+        rewriteRun(
+                recipeSpec -> recipeSpec.recipe(new FetchMetadata(testInfo.getDisplayName())),
+                // language=groovy
+                groovy("""
+                    def basePlatform = 'windows'
+                    def targetPlatform = basePlatform
+                    def basePlatforms = [targetPlatform]
+                    def platforms = basePlatforms
+
+                    def baseVersions = [21, 17]
+                    def versions = baseVersions
+
+                    def baseParams = [
+                        platforms: platforms,
+                        jdkVersions: versions
+                    ]
+                    def params = baseParams
+
+                    buildPlugin(params)
+                    """, spec -> spec.path(ArchetypeCommonFile.JENKINSFILE.getPath())));
+
+        PluginMetadata pluginMetadata = new PluginMetadata(testInfo.getDisplayName()).refresh();
+        assertTrue(pluginMetadata.hasFile(ArchetypeCommonFile.JENKINSFILE), "Jenkinsfile is missing");
+
+        assertEquals(Set.of(Platform.WINDOWS), pluginMetadata.getPlatforms());
+        assertEquals(Set.of(JDK.JAVA_21, JDK.JAVA_17), pluginMetadata.getJdks());
+    }
+
+    @Test
+    @Issue("https://github.com/jenkins-infra/plugin-modernizer-tool/issues/2460")
+    void testJenkinsfileWithCircularVariableReferences(TestInfo testInfo) {
+        rewriteRun(
+                recipeSpec -> recipeSpec.recipe(new FetchMetadata(testInfo.getDisplayName())),
+                // language=groovy
+                groovy("""
+                    def a = b
+                    def b = a
+
+                    buildPlugin(
+                        platforms: [a],
+                        jdkVersions: [b]
+                    )
+                    """, spec -> spec.path(ArchetypeCommonFile.JENKINSFILE.getPath())));
+
+        PluginMetadata pluginMetadata = new PluginMetadata(testInfo.getDisplayName()).refresh();
+        assertTrue(pluginMetadata.hasFile(ArchetypeCommonFile.JENKINSFILE), "Jenkinsfile is missing");
+
+        assertEquals(Set.of(Platform.LINUX, Platform.WINDOWS), pluginMetadata.getPlatforms());
+        assertEquals(Set.of(JDK.getImplicit()), pluginMetadata.getJdks());
+    }
+
+    @Test
+    @Issue("https://github.com/jenkins-infra/plugin-modernizer-tool/issues/2460")
+    void testJenkinsfileWithMixedResolvedAndUnresolvedPlatforms(TestInfo testInfo) {
+        rewriteRun(
+                recipeSpec -> recipeSpec.recipe(new FetchMetadata(testInfo.getDisplayName())),
+                // language=groovy
+                groovy("""
+                    def platforms = ['windows', unknownPlatform]
+
+                    buildPlugin(
+                        platforms: platforms,
+                        jdkVersions: [21]
+                    )
+                    """, spec -> spec.path(ArchetypeCommonFile.JENKINSFILE.getPath())));
+
+        PluginMetadata pluginMetadata = new PluginMetadata(testInfo.getDisplayName()).refresh();
+        assertTrue(pluginMetadata.hasFile(ArchetypeCommonFile.JENKINSFILE), "Jenkinsfile is missing");
+
+        assertEquals(Set.of(Platform.WINDOWS), pluginMetadata.getPlatforms());
+        assertEquals(Set.of(JDK.JAVA_21), pluginMetadata.getJdks());
+    }
 }
